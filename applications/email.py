@@ -1,9 +1,14 @@
+import mimetypes
+import os
+
 from django.http import HttpResponse
-from django.template import Context
-from django.template.loader import render_to_string, get_template
-from django.core.mail import EmailMessage, EmailMultiAlternatives
+from django.template.loader import get_template
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from wagov_utils.components.utils.email import (
+    TemplateEmailBase as WagovTemplateEmailBase,
+    email_log,
+)
 # from ledger.accounts.models import EmailUser
 from ledger_api_client.ledger_models import EmailUserRO as EmailUser
 from ledger_api_client.managed_models import SystemUser, SystemGroup
@@ -31,11 +36,15 @@ OVERRIDE_EMAIL=jason.moore@dpaw.wa.gov.au
 """
 
 
+class StatdevTemplateEmailBase(WagovTemplateEmailBase):
+    html_template = 'email-dpaw-template.html'
+    txt_template = None
+
+
 def sendHtmlEmail(to,subject,context,template,cc,bcc,from_email,attachment1=None):
 
     email_delivery = env('EMAIL_DELIVERY', 'off')
     override_email = env('OVERRIDE_EMAIL', None)
-    email_instance = env('EMAIL_INSTANCE','DEV')
 
     context['default_url'] = env('DEFAULT_URL', '')
     context['default_url_internal'] = env('DEFAULT_URL_INTERNAL', '')
@@ -60,8 +69,6 @@ def sendHtmlEmail(to,subject,context,template,cc,bcc,from_email,attachment1=None
     context['version'] = settings.APPLICATION_VERSION_NO
     # Custom Email Body Template
     context['body'] = get_template(template).render(context)
-    # Main Email Template Style ( body template is populated in the center
-    main_template = get_template('email-dpaw-template.html').render(context)
 
     if override_email is not None:
         to = override_email.split(",")
@@ -70,43 +77,37 @@ def sendHtmlEmail(to,subject,context,template,cc,bcc,from_email,attachment1=None
         if bcc:
             bcc = override_email.split(",")
     
-    if len(to) > 1:
-       for to_email in to:
-          msg = EmailMessage(subject, main_template, to=[to_email],cc=cc, from_email=from_email, headers={'System-Environment': email_instance})
-          msg.content_subtype = 'html'
-          if attachment1:
-              msg.attach_file(attachment1)
-        
-          #msg.send()
+    if isinstance(to, str):
+        to = [to]
+    if not to:
+        raise ValidationError('Invalid Email')
 
-          try:
-               email_log(str(log_hash)+' '+subject) 
-               msg.send()
-               email_log(str(log_hash)+' Successfully sent to mail gateway')
-          except Exception as e:
-               email_log(str(log_hash)+' Error Sending - '+str(e))
+    attachments = []
+    if attachment1:
+        filename = os.path.basename(attachment1)
+        mimetype, _ = mimetypes.guess_type(filename)
+        with open(attachment1, 'rb') as attachment:
+            attachments.append((filename, attachment.read(), mimetype))
 
-          #print ("MESSGE")
-          #print (str(msg.message()))
-    else:
-          msg = EmailMessage(subject, main_template, to=to,cc=cc, from_email=from_email, headers={'System-Environment': email_instance})
-          msg.content_subtype = 'html'
-          if attachment1:
-              msg.attach_file(attachment1)
-          #msg.send()
-          #print ("MESSGE")
-          #print (str(msg.message()))
+    email = StatdevTemplateEmailBase(subject=subject)
+    last_message = None
+    all_sent = True
+    for to_email in to:
+        message = email.send(
+            [to_email],
+            from_address=from_email,
+            context=context,
+            attachments=attachments,
+            cc=cc,
+            bcc=bcc,
+        )
+        if message is None:
+            all_sent = False
+        else:
+            last_message = message
 
-          try:
-               email_log(str(log_hash)+' '+subject) 
-               msg.send()
-               email_log(str(log_hash)+' Successfully sent to mail gateway')
-          except Exception as e:
-               email_log(str(log_hash)+' Error Sending - '+str(e))
-
-
-    if 'app' in context:
-       eml_content = msg.message().as_bytes()
+    if 'app' in context and last_message is not None:
+       eml_content = last_message.message().as_bytes()
        #file_name = settings.BASE_DIR+"/private-media/tmp/"+str(log_hash)+".msg"
        #with open(file_name, "wb") as outfile:
        #   outfile.write(eml_content)
@@ -154,7 +155,7 @@ def sendHtmlEmail(to,subject,context,template,cc,bcc,from_email,attachment1=None
              comms = models.Communication.objects.create(application=context['app'],comms_type=2,comms_to=str(to), comms_from=from_email, subject=subject, details='see attachment')
              comms.records.add(doc)
              comms.save()
-    return True
+    return all_sent
 #TODO change to system users groups
 def emailGroup(subject,context,template,cc,bcc,from_email,group):
     group_object = SystemGroup.objects.get(name=group)
@@ -177,10 +178,3 @@ def emailApplicationReferrals(application_id,subject,context,template,cc,bcc,fro
         Referee.sent_date = date.today() 
         Referee.expire_date = Referee.sent_date + timedelta(days=Referee.period)
         Referee.save()
-
-
-def email_log(line):
-     dt = datetime.datetime.now()
-     f= open(settings.BASE_DIR+"/logs/email.log","a+")
-     f.write(str(dt.strftime('%Y-%m-%d %H:%M:%S'))+': '+line+"\r\n")
-     f.close()  

@@ -150,7 +150,7 @@ CRISPY_TEMPLATE_PACK = "bootstrap5"
 
 AUTHENTICATION_BACKENDS = (
     'django.contrib.auth.backends.ModelBackend',
-    'social_core.backends.email.EmailAuth',
+    # 'social_core.backends.email.EmailAuth',
 )
 
 LOGIN_REDIRECT_URL = 'home'
@@ -204,6 +204,8 @@ DEFAULT_FROM_EMAIL = 'DoNotReply@dpaw.wa.gov.au'
 
 # Email settings Ledger
 ADMINS = ('asi@dpaw.wa.gov.au',)
+EMAIL_BACKEND = 'wagov_utils.components.utils.email_backend.EmailBackend'
+EMAIL_DELIVERY = env('EMAIL_DELIVERY', 'off')
 EMAIL_HOST = env('EMAIL_HOST', 'email.host')
 EMAIL_PORT = env('EMAIL_PORT', 25)
 EMAIL_FROM = env('EMAIL_FROM', ADMINS[0])
