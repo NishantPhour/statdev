@@ -36,7 +36,7 @@ dj-static==0.0.6
 dj-database-url==0.5.0
 django-treebeard==4.7.1
 # psycopg2==2.8.6
-psycopg2-binary==2.9.9
+psycopg2-binary==2.9.11
 python-decouple==3.8
 git+https://github.com/dbca-wa/django5-utils-six.git#egg=django5_six
 dbca-utils==2.1.0
